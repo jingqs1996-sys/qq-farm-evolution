@@ -26,6 +26,11 @@ const router = createRouter({
       name: 'login',
       component: () => import('@/views/Login.vue'),
     },
+    {
+      path: '/register',
+      name: 'register',
+      component: () => import('@/views/Login.vue'),
+    },
   ],
 })
 
@@ -34,7 +39,7 @@ router.beforeEach(async (to) => {
 
   // Keep the intended page (including a rescan deep link) while reconnecting.
   const signedIn = await ensurePanelSession(adminToken)
-  if (to.name === 'login')
+  if (to.name === 'login' || to.name === 'register')
     return signedIn ? { name: 'dashboard' } : true
   if (!signedIn)
     return { name: 'login', query: { redirect: to.fullPath } }
