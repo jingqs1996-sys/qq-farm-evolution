@@ -9,6 +9,7 @@ import AdminPanelHeader from '@/components/admin/AdminPanelHeader.vue'
 import AdminPanelTabs from '@/components/admin/AdminPanelTabs.vue'
 import AdminSystemConfigConfirmModals from '@/components/admin/AdminSystemConfigConfirmModals.vue'
 import AdminSystemPanel from '@/components/admin/AdminSystemPanel.vue'
+import AdminUsersPanel from '@/components/admin/AdminUsersPanel.vue'
 import { useAdminLoginLogs } from '@/composables/useAdminLoginLogs'
 import { useAdminSystemConfig } from '@/composables/useAdminSystemConfig'
 import { useToastStore } from '@/stores/toast'
@@ -17,10 +18,11 @@ const toast = useToastStore()
 
 const route = useRoute()
 const panel = ref<HTMLElement | null>(null)
-let savedAdminTab: 'log' | 'system' = 'system'
+let savedAdminTab: 'log' | 'system' | 'user' = 'user'
 try {
-  if (localStorage.getItem('admin-active-tab') === 'log')
-    savedAdminTab = 'log'
+  const saved = localStorage.getItem('admin-active-tab')
+  if (saved === 'log' || saved === 'system' || saved === 'user')
+    savedAdminTab = saved
 }
 catch {}
 
@@ -28,7 +30,7 @@ const displayedTab = ref(savedAdminTab)
 const activeTab = computed({
   get: () => displayedTab.value,
   set(tab: AdminTabKey) {
-    if (tab !== 'log' && tab !== 'system')
+    if (tab !== 'log' && tab !== 'system' && tab !== 'user')
       return
     displayedTab.value = tab
     savedAdminTab = tab
@@ -46,6 +48,7 @@ watch(() => route.query.section, async (section) => {
 }, { immediate: true })
 
 const tabs = [
+  { key: 'user', label: '用户', icon: 'i-carbon-user-multiple' },
   { key: 'log', label: '日志', icon: 'i-carbon-document' },
   { key: 'system', label: '系统', icon: 'i-carbon-settings' },
 ] as const
@@ -150,8 +153,10 @@ onMounted(() => {
     />
 
     <AdminPanelTabs v-model:active-tab="activeTab" :tabs="tabs">
+      <AdminUsersPanel v-if="activeTab === 'user'" />
+
       <AdminLoginLogPanel
-        v-if="activeTab === 'log'"
+        v-else-if="activeTab === 'log'"
         :logs="loginLogs"
         :loading="loginLogsLoading"
         :total="loginLogsTotal"

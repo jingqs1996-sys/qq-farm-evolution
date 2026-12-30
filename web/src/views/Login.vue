@@ -25,8 +25,10 @@ watch(showUpdateLog, (visible) => {
 }, { flush: 'post' })
 const logoLoadFailed = ref(false)
 
+const mode = ref<'login' | 'register'>(route.name === 'register' ? 'register' : 'login')
 const username = ref('')
 const password = ref('')
+const confirmPassword = ref('')
 const error = ref('')
 const success = ref('')
 const loading = ref(false)
@@ -72,6 +74,16 @@ function validateForm(): boolean {
     error.value = '请输入密码'
     return false
   }
+  if (mode.value === 'register') {
+    if (password.value.length < 6) {
+      error.value = '密码至少6位，需包含字母、数字、符号中的至少两种'
+      return false
+    }
+    if (confirmPassword.value !== password.value) {
+      error.value = '两次输入的密码不一致'
+      return false
+    }
+  }
 
   return true
 }
@@ -85,6 +97,14 @@ async function handleSubmit() {
   success.value = ''
 
   try {
+    if (mode.value === 'register') {
+      const reg = await userStore.register(username.value, password.value)
+      if (!reg.ok) {
+        error.value = reg.error || '注册失败'
+        return
+      }
+      success.value = '注册成功，正在登录…'
+    }
     const result = await userStore.login(username.value, password.value)
     if (result.ok) {
       if (result.data?.mustChangePassword) {
@@ -209,8 +229,12 @@ async function fetchGameVersion() {
 
       <section class="access" aria-labelledby="login-heading">
         <h2 id="login-heading">
-          登录面板
+          {{ mode === 'register' ? '注册账号' : '登录面板' }}
         </h2>
+        <p v-if="mode === 'register'" class="register-note">
+          注册后默认时长为永久，每人可添加 5 个农场账号。<br>
+          有疑问请添加qq群：1138968478获取登录教程。
+        </p>
         <form class="form-area" novalidate @submit.prevent="handleSubmit">
           <div class="form-group">
             <label class="form-label" for="username">用户名</label>
@@ -233,8 +257,19 @@ async function fetchGameVersion() {
               id="password"
               v-model="password"
               type="password"
-              autocomplete="current-password"
+              :autocomplete="mode === 'register' ? 'new-password' : 'current-password'"
               placeholder="请输入密码"
+              required
+            />
+          </div>
+          <div v-if="mode === 'register'" class="form-group">
+            <label class="form-label" for="confirm-password">确认密码</label>
+            <BaseInput
+              id="confirm-password"
+              v-model="confirmPassword"
+              type="password"
+              autocomplete="new-password"
+              placeholder="请再次输入密码"
               required
             />
           </div>
@@ -261,9 +296,17 @@ async function fetchGameVersion() {
             :loading="loading"
             class="submit-btn"
           >
-            {{ loading ? '登录中' : '登录' }}
+            {{ loading ? (mode === 'register' ? '注册中' : '登录中') : (mode === 'register' ? '注册并登录' : '登录') }}
           </BaseButton>
         </form>
+        <div class="mode-switch">
+          <button v-if="mode === 'login'" type="button" class="footer-link" @click="mode = 'register'; error = ''">
+            没有账号？立即注册
+          </button>
+          <button v-else type="button" class="footer-link" @click="mode = 'login'; error = ''">
+            已有账号？去登录
+          </button>
+        </div>
         <footer class="card-footer">
           <a
             v-if="loginLinks.qqGroupUrl"
@@ -297,6 +340,8 @@ async function fetchGameVersion() {
 </template>
 
 <style scoped>
+.register-note { margin: 0 0 1rem; font-size: 0.875rem; line-height: 1.6; opacity: 0.85; }
+.mode-switch { margin-top: 0.75rem; text-align: center; }
 .login-container {
   min-height: 100vh;
   min-height: 100svh;
