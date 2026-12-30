@@ -31,6 +31,17 @@ function registerAdminAuthRoutes({
   createAdminSession,
   invalidateAdminSessions,
 }) {
+  app.post("/api/register", (req, res) => {
+    const { username, password } = req.body || {};
+    if (!username || !password) return res.status(400).json({ ok: false, error: "请输入用户名和密码" });
+    const result = userStore.registerUser(username, password, getClientIp(req));
+    if (!result.ok) {
+      return res.status(result.errorType === "rate_limit" ? 429 : 400).json({ ok: false, error: result.error, errorType: result.errorType, remainingMs: result.remainingMs });
+    }
+    userStore.addLoginLog("register", result.user.username, null, getClientIp(req), req.headers["user-agent"] || "");
+    return res.json({ ok: true, data: { user: result.user, message: "注册成功，请登录" } });
+  });
+
   app.post("/api/login", (req, res) => {
     const { username, password } = req.body || {};
     const ip = getClientIp(req);
@@ -47,7 +58,9 @@ function registerAdminAuthRoutes({
           ? 429
           : validationResult.error === "locked"
             ? 423
-            : 401;
+            : validationResult.error === "expired"
+              ? 403
+              : 401;
       logger.warn("登录失败", {
         username,
         error: validationResult.error,
@@ -85,7 +98,7 @@ function registerAdminAuthRoutes({
       return res.status(401).json({ ok: false, error: "用户名或密码错误" });
     }
 
-    if (!["admin", "super_admin"].includes(validationResult.role)) {
+    if (!["admin", "super_admin", "user"].includes(validationResult.role)) {
       return res.status(401).json({ ok: false, error: "用户名或密码错误" });
     }
     const token = createAdminSession(validationResult, {
@@ -100,7 +113,10 @@ function registerAdminAuthRoutes({
         role: validationResult.role,
         card: validationResult.card,
         accountLimit:
-          validationResult.accountLimit || userStore.DEFAULT_ACCOUNT_LIMIT || 2,
+          validationResult.accountLimit || userStore.DEFAULT_ACCOUNT_LIMIT || 5,
+        expiresAt: validationResult.expiresAt ?? null,
+        isPermanent: validationResult.isPermanent !== false,
+        remainingText: validationResult.remainingText || "永久",
         user: { username: validationResult.username },
         mustChangePassword: validationResult.mustChangePassword || false,
       },

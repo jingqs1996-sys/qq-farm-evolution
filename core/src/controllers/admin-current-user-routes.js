@@ -19,14 +19,18 @@ function registerAdminCurrentUserRoutes({
       const currentUser = requireCurrentUser(req, res);
       if (!currentUser) return;
 
+      const fresh = userStore.getUser(currentUser.username) || currentUser;
       res.json({
         ok: true,
         data: {
-          username: currentUser.username,
-          role: currentUser.role,
-          card: currentUser.card,
-          accountLimit:
-            currentUser.accountLimit || userStore.DEFAULT_ACCOUNT_LIMIT || 2,
+          username: fresh.username,
+          role: fresh.role,
+          card: fresh.card,
+          accountLimit: fresh.accountLimit || userStore.DEFAULT_ACCOUNT_LIMIT || 5,
+          expiresAt: fresh.expiresAt ?? null,
+          isPermanent: fresh.isPermanent !== false,
+          remainingText: fresh.remainingText || "永久",
+          createdAt: fresh.createdAt || null,
         },
       });
     } catch (error) {

@@ -43,10 +43,11 @@ function registerAdminNapcatLoginRoutes({
     if (!current) return;
     const config = currentConfig();
     if (!isAdmin(current.user) || req.mengkaNtBridge) {
+      // 普通用户可用已配置的 NapCat 扫码，但看不到配置详情
       return res.json({
         ok: true,
         data: {
-          enabled: false,
+          enabled: isConfigured(config),
           adminOnly: true,
         },
       });
@@ -95,7 +96,7 @@ function registerAdminNapcatLoginRoutes({
     app.post(`/api/qq-login/napcat/${action}`, async (req, res) => {
       const current = session(req, res);
       if (!current) return;
-      if (!isAdmin(current.user) || req.mengkaNtBridge) return res.status(403).json({ ok: false, error: '需要管理员权限' });
+      if (req.mengkaNtBridge) return res.status(403).json({ ok: false, error: '需要管理员权限' });
       const { owner } = current;
       const body = req.body;
       if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -124,12 +125,12 @@ function registerAdminNapcatLoginRoutes({
         const isCurrent = () => {
           if (disconnected || res.writableEnded || res.destroyed) return false;
           const next = session(req, res);
-          return next?.owner === owner && isAdmin(next.user) && !req.mengkaNtBridge;
+          return next?.owner === owner && !req.mengkaNtBridge;
         };
         const data = await manager[method](owner, body.taskId, isCurrent);
         if (!taskId && typeof data?.taskId === 'string') taskId = data.taskId;
         const latest = disconnected || res.writableEnded ? null : session(req, res);
-        if (disconnected || (latest?.owner !== owner || !isAdmin(latest?.user))) {
+        if (disconnected || (latest?.owner !== owner)) {
           if (taskId) await manager.cancel(owner, taskId).catch(() => {});
           if (!disconnected && latest && !res.destroyed && !res.writableEnded) {
             res.status(401).json({ ok: false, error: 'QQ 扫码会话已失效' });
@@ -139,10 +140,10 @@ function registerAdminNapcatLoginRoutes({
         if (!res.destroyed && !res.writableEnded) res.json({ ok: true, data });
       } catch (error) {
         const latest = disconnected || res.writableEnded ? null : session(req, res);
-        if (taskId && (disconnected || (latest?.owner !== owner || !isAdmin(latest?.user)))) {
+        if (taskId && (disconnected || (latest?.owner !== owner))) {
           await manager.cancel(owner, taskId).catch(() => {});
         }
-        if (!disconnected && latest?.owner === owner && isAdmin(latest.user) && !res.destroyed && !res.writableEnded) {
+        if (!disconnected && latest?.owner === owner && !res.destroyed && !res.writableEnded) {
           res.json({ ok: false, ...safeError(error) });
         } else if (!disconnected && latest && !res.destroyed && !res.writableEnded) {
           res.status(401).json({ ok: false, error: 'QQ 扫码会话已失效' });

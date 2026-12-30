@@ -187,6 +187,7 @@ function registerAdminAccountRoutes({
   updateRuntimeConfig,
   httpApiClient,
   requireAdminToken,
+  userStore,
 }) {
   const napcatClient = httpApiClient || createNapcatClient();
   const snapshotOptions = { provider, getSocketSession, canAccessAccount, getAccessibleAccountIdsForUser };
@@ -195,9 +196,8 @@ function registerAdminAccountRoutes({
     const currentUser = req.currentUser;
     if (!currentUser) return { accounts: [], nextId: 1 };
     const data = provider.getAccounts();
-    const visible = isAdminUser(currentUser) && req.mengkaNtBridge !== true
-      ? data.accounts
-      : data.accounts.filter(account => account.username === currentUser.username);
+    // 日常列表只显示自己的号（admin 也不例外）
+    const visible = data.accounts.filter(account => account.username === currentUser.username);
     return { ...data, accounts: visible.map(account => {
       const safe = stripProtectedWxCredentials(account);
       delete safe.httpApiUrl;
@@ -227,11 +227,9 @@ function registerAdminAccountRoutes({
       }
 
       const allAccounts = getAccountsForUser();
-      const accessibleAccounts = isAdminUser(currentUser)
-        ? allAccounts
-        : allAccounts.filter(
-            (account) => account && account.username === currentUser.username,
-          );
+      const accessibleAccounts = allAccounts.filter(
+        (account) => account && account.username === currentUser.username,
+      );
       const targetAccounts = accessibleAccounts.filter(hasWxRefreshIdentity);
 
       if (targetAccounts.length === 0) {
@@ -341,11 +339,19 @@ function registerAdminAccountRoutes({
       const isUpdate = !!body.id;
       const isAdmin = isAdminUser(currentUser);
 
-      if (isUpdate && currentUser && !isAdmin) {
+      if (isUpdate && currentUser) {
         if (!canAccessAccount(req, resolveAccountReference(body.id))) {
           return res.status(403).json({ ok: false, error: "无权访问此账号" });
         }
         delete body.username;
+      }
+      // 普通用户账号额度校验（默认 5 个）
+      if (!isUpdate && currentUser && currentUser.role === "user") {
+        const limit = userStore?.getUser(currentUser.username)?.accountLimit || 5;
+        const used = getAccountsForUser().filter(a => a.username === currentUser.username).length;
+        if (used >= limit) {
+          return res.status(403).json({ ok: false, error: `账号额度已满（${used}/${limit}），请联系管理员` });
+        }
       }
 
       const bridgeResponse = state => ({ source: 'mengka_nt', state, startPolicy: 'new_or_confirmed_offline' });
@@ -482,7 +488,7 @@ function registerAdminAccountRoutes({
             wxRefreshTokenObservedAt: latest.wxRefreshTokenObservedAt, wxCredentialLastSuccessAt: latest.wxCredentialLastSuccessAt,
           });
         }
-        if (isUpdate && currentUser && !isAdmin && !bridgeAccount?.existing && !existingWxScan
+        if (isUpdate && currentUser && !bridgeAccount?.existing && !existingWxScan
             && !canAccessAccount(req, nextAccount.id)) {
           const error = new Error("无权访问此账号");
           error.statusCode = 403;

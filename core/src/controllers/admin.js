@@ -66,6 +66,7 @@ const { registerAdminShopRoutes } = require("./admin-shop-routes");
 const { createAdminSessionManager } = require("./admin-session-manager");
 const { registerAdminSuperAdminRoutes } = require("./admin-super-admin-routes");
 const { registerAdminSystemRoutes } = require("./admin-system-routes");
+const { registerAdminUserManageRoutes } = require("./admin-user-manage-routes");
 const {
   registerAdminWxLoginReminderRoutes,
   registerWxLoginQrImageRoute,
@@ -91,6 +92,7 @@ const DEFAULT_ALLOWED_ORIGINS = [
 ];
 const PUBLIC_API_PATHS = new Set([
   "/login",
+  "/register",
   "/qr/create",
   "/qr/check",
   "/game-version",
@@ -595,6 +597,27 @@ function startAdminServer(dataProvider) {
     store,
     updateRuntimeConfig,
   });
+  const userManage = registerAdminUserManageRoutes({
+    app,
+    requireAdminToken,
+    requireAdminRole,
+    userStore,
+    provider,
+    store,
+    addOrUpdateAccount,
+    deleteAccount,
+    invalidateAdminSessions,
+  });
+  // 到期用户：每分钟检查，停掉其农场账号并踢下线（登录时也会被拒）。
+  const expiryTimer = setInterval(() => {
+    try {
+      for (const username of userStore.getExpiredUsernames()) {
+        userManage.stopUserAccounts(username);
+        invalidateAdminSessions(session => session.username === username);
+      }
+    } catch {}
+  }, 60 * 1000);
+  expiryTimer.unref?.();
   registerHarvestLinkRoutes({ app, store, canAccessAccount });
   require("./admin-scheduled-ripen-routes").registerScheduledRipenRoutes({ app, provider, canAccessAccount });
   registerAdminQrLoginRoutes({ app });

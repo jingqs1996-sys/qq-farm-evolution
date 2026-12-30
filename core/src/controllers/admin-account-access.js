@@ -45,8 +45,8 @@ function createAdminAccountAccess({ store, getProvider }) {
   function canAccessAccount(req, accountId) {
     const currentUser = req.currentUser;
     if (!hasAccountSubject(currentUser)) return false;
-    if (currentUser.role === 'admin' || currentUser.role === 'super_admin')
-      return true;
+    // 日常隔离：admin 与普通用户都只能操作自己的农场账号；
+    // admin 查看/管理注册用户账号走后台用户管理专用接口。
     const accountList = getAccountsForUser();
     const account = accountList.find(item => item.id === accountId);
     if (!account) return false;
@@ -60,8 +60,7 @@ function createAdminAccountAccess({ store, getProvider }) {
   function getAccessibleAccountIdsForUser(user) {
     if (!hasAccountSubject(user)) return [];
     const accounts = getAccountsForUser();
-    const elevated = user.role === 'admin' || user.role === 'super_admin';
-    return accounts.filter(account => elevated || account.username === user.username).map(account => account.id);
+    return accounts.filter(account => account.username === user.username).map(account => account.id);
   }
 
   function resolveAccountReference(ref) {

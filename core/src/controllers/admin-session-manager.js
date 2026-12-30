@@ -1,11 +1,12 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const { getDataFile } = require('../config/runtime-paths');
-const { isPanelOwner } = require('../models/user-store');
+const { isValidSessionUser } = require('../models/user-store');
 
 const SESSIONS_FILE = getDataFile('admin-sessions.json');
 // Keep short-lived administrative checks out of the persistent device limit.
-const MAX_SESSIONS = 20;
+const MAX_SESSIONS = 500;
+const MAX_SESSIONS_PER_USER = 5;
 const MAX_TEMPORARY = 8;
 const TEMPORARY_LIFETIME = 10 * 60 * 1000;
 
@@ -30,7 +31,7 @@ function createAdminSessionManager({ logger, getIo }) {
   try {
     const raw = JSON.parse(fs.readFileSync(SESSIONS_FILE, 'utf8'));
     for (const item of (Array.isArray(raw) ? raw : []).slice(-MAX_SESSIONS)) {
-      if (item?.token && isPanelOwner(item.user)) {
+      if (item?.token && isValidSessionUser(item.user)) {
         adminSessions.set(item.token, item.user);
       }
     }
@@ -59,7 +60,7 @@ function createAdminSessionManager({ logger, getIo }) {
   }
 
   function createAdminSession(user, { temporarySession = false } = {}) {
-    if (!isPanelOwner(user)) return null;
+    if (!isValidSessionUser(user)) return null;
     const token = generateAdminToken();
     if (temporarySession) {
       if (temporary.size >= MAX_TEMPORARY)
@@ -69,6 +70,12 @@ function createAdminSessionManager({ logger, getIo }) {
       temporary.set(token, timer);
       adminSessions.set(token, user);
       return token;
+    }
+    const ownSessions = [...adminSessions.entries()].filter(([key, session]) => !temporary.has(key) && session.username === user.username);
+    if (ownSessions.length >= MAX_SESSIONS_PER_USER) {
+      const oldest = ownSessions[0][0];
+      adminSessions.delete(oldest);
+      disconnectAdminTokenSockets(oldest);
     }
     if (adminSessions.size - temporary.size >= MAX_SESSIONS) {
       const oldest = [...adminSessions.keys()].find(key => !temporary.has(key));
@@ -137,14 +144,14 @@ function createAdminSessionManager({ logger, getIo }) {
 
   function cleanupInvalidAdminSessions() {
     for (const [token, user] of adminSessions.entries()) {
-      if (isPanelOwner(user)) continue;
+      if (isValidSessionUser(user)) continue;
       invalidateAdminSessionAndDisconnect(token);
-      logAdminSessionEvent('admin session force logout', 'owner_changed', user.username);
+      logAdminSessionEvent('session force logout', 'user_invalid_or_expired', user.username);
     }
   }
 
   function hasToken(token) {
-    return adminSessions.has(token) && isPanelOwner(adminSessions.get(token));
+    return adminSessions.has(token) && isValidSessionUser(adminSessions.get(token));
   }
 
   function getSession(token) {
