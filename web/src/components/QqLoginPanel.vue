@@ -327,7 +327,7 @@ onMounted(async () => {
     if (!requirePanelSession(result))
       return
     const napcatData = result.data?.ok === true ? result.data.data : null
-    const napcatReady = napcatData?.enabled === true && napcatData.adminOnly !== true
+    const napcatReady = napcatData?.enabled === true
     let gatewayReady = false
     try {
       const gatewayResult = await api.get('/api/qq-login/config', options(controller.signal))
@@ -344,13 +344,13 @@ onMounted(async () => {
     provider = napcatReady ? 'napcat' : gatewayReady ? 'gateway' : ''
     enabled.value = !!provider
     if (provider === 'napcat') {
-      message.value = '请使用未登录的专用 NapCat。扫码取码成功后将填入 Code 并请求重启该实例。'
+      message.value = '点击「获取QQ二维码」后用手机 QQ 扫码；扫码通道同时只能一人使用，占用时请稍等再试。'
     }
     else if (provider === 'gateway') {
       message.value = '点击「获取QQ二维码」通过授权网关扫码；扫码成功后会自动填入 Code'
     }
     else {
-      message.value = 'QQ 扫码取码服务尚未配置或已关闭：请在「设置 → 用户管理 → 扫码」中配置 NapCat 或授权网关；单账号 HTTPAPI 请在编辑已有账号时单独配置'
+      message.value = 'QQ 扫码尚未开启，请联系管理员配置，或先使用微信扫码/手动填码'
     }
   }
   catch {

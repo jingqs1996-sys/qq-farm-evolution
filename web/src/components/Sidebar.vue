@@ -450,6 +450,9 @@ async function copyToken() {
                 >
                   {{ userStore.isAdmin ? '管理员' : '用户' }}
                 </span>
+                <span class="rounded bg-emerald-100 px-1 py-0.2 text-[10px] font-medium leading-tight text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200">
+                  时长：{{ userStore.remainingText }}
+                </span>
               </div>
             </div>
           </div>
@@ -469,7 +472,7 @@ async function copyToken() {
               {{ userStore.username }}
             </div>
             <div class="text-xs text-gray-500 dark:text-gray-400">
-              {{ userStore.isAdmin ? '管理员' : '普通用户' }}
+              {{ userStore.isAdmin ? '管理员' : '普通用户' }} · 剩余时长：{{ userStore.remainingText }} · 账号额度 {{ userStore.accountLimit }} 个
             </div>
           </div>
           <div class="py-1">
