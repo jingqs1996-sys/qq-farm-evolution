@@ -56,6 +56,7 @@ function validTransport(url) {
   if (url.protocol !== 'http:') return false;
   const host = url.hostname;
   if (/^[a-z][a-z0-9-]*$/i.test(host) || host === '[::1]') return true;
+  if (/^[a-z0-9-]+\.railway\.internal$/i.test(host)) return true;
   return /^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)\d+(?:\.\d+){1,2}$/.test(host);
 }
 
