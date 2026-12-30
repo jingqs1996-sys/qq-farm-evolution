@@ -20,6 +20,9 @@ export interface User {
   role: 'admin' | 'super_admin' | 'user'
   card: UserCard | null
   accountLimit: number
+  expiresAt?: number | null
+  isPermanent?: boolean
+  remainingText?: string
   avatar?: string
   mustChangePassword?: boolean
 }
@@ -34,6 +37,9 @@ export interface LoginResult {
     role: User['role']
     card: UserCard | null
     accountLimit: number
+    expiresAt?: number | null
+    isPermanent?: boolean
+    remainingText?: string
     user: { username: string }
     mustChangePassword?: boolean
   }
@@ -62,7 +68,8 @@ export const useUserStore = defineStore('user', () => {
   const isAdmin = computed(() => userInfo.value?.role === 'admin' || userInfo.value?.role === 'super_admin')
   const isSuperAdmin = computed(() => userInfo.value?.role === 'super_admin')
   const username = computed(() => userInfo.value?.username || '')
-  const accountLimit = computed(() => userInfo.value?.accountLimit ?? 2)
+  const accountLimit = computed(() => userInfo.value?.accountLimit ?? 5)
+  const remainingText = computed(() => userInfo.value?.remainingText || (userInfo.value?.isPermanent === false && userInfo.value?.expiresAt ? `到期 ${new Date(userInfo.value.expiresAt).toLocaleDateString()}` : '永久'))
   const avatar = computed(() => userInfo.value?.avatar || '')
 
   // 检查用户是否过期
@@ -86,7 +93,10 @@ export const useUserStore = defineStore('user', () => {
           username: res.data.data.user.username,
           role: res.data.data.role,
           card: res.data.data.card,
-          accountLimit: res.data.data.accountLimit ?? 2,
+          accountLimit: res.data.data.accountLimit ?? 5,
+          expiresAt: res.data.data.expiresAt ?? null,
+          isPermanent: res.data.data.isPermanent !== false,
+          remainingText: res.data.data.remainingText || '永久',
           mustChangePassword: res.data.data.mustChangePassword,
         }
       }
@@ -103,6 +113,17 @@ export const useUserStore = defineStore('user', () => {
         }
       }
       return { ok: false, error: error.message || '网络错误' }
+    }
+  }
+
+  async function register(username: string, password: string) {
+    try {
+      const res = await api.post('/api/register', { username, password })
+      return res.data
+    }
+    catch (error: any) {
+      const data = error.response?.data
+      return { ok: false, error: data?.error || error.message || '注册失败' }
     }
   }
 
@@ -162,7 +183,9 @@ export const useUserStore = defineStore('user', () => {
     accountLimit,
     avatar,
     isExpired,
+    remainingText,
     login,
+    register,
     logout,
     fetchUserInfo,
     changePassword,
