@@ -9,7 +9,10 @@ const LOGIN_ATTEMPTS_FILE = getDataFile('login-attempts.json');
 
 // ==================== 常量 ====================
 
-const DEFAULT_ACCOUNT_LIMIT = 2;
+const DEFAULT_ACCOUNT_LIMIT = 5;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const REGISTER_WINDOW_MS = 60 * 60 * 1000;
+const MAX_REGISTERS_PER_IP = 10;
 
 // PBKDF2 参数
 const SALT_LENGTH = 32;
@@ -293,6 +296,8 @@ function initConfiguredAdmin() {
         username,
         password: hashPassword(password),
         role: 'admin',
+        accountLimit: 999,
+        expiresAt: null,
         createdAt: Date.now()
     });
     saveUsers();
@@ -318,6 +323,115 @@ function isPanelOwner(session) {
     return !!owner && owner.username === session.username && owner.role === session.role;
 }
 
+function userExpiresAt(user) {
+    if (!user || user.role === 'admin' || user.role === 'super_admin') return null;
+    const value = Number(user.expiresAt);
+    return Number.isFinite(value) && value > 0 ? value : null;
+}
+function isUserExpired(user, now = Date.now()) {
+    const expiresAt = userExpiresAt(user);
+    return expiresAt !== null && expiresAt <= now;
+}
+function durationView(user, now = Date.now()) {
+    const expiresAt = userExpiresAt(user);
+    if (expiresAt === null) return { expiresAt: null, isPermanent: true, remainingMs: null, remainingText: '永久' };
+    const remainingMs = Math.max(0, expiresAt - now);
+    const days = Math.ceil(remainingMs / DAY_MS);
+    return { expiresAt, isPermanent: false, remainingMs, remainingText: remainingMs > 0 ? `剩余 ${days} 天` : '已到期' };
+}
+function publicUser(user) {
+    const duration = durationView(user);
+    return {
+        username: user.username,
+        role: user.role,
+        createdAt: user.createdAt || null,
+        accountLimit: user.role === 'user' ? (user.accountLimit || DEFAULT_ACCOUNT_LIMIT) : (user.accountLimit || 999),
+        expiresAt: duration.expiresAt,
+        isPermanent: duration.isPermanent,
+        remainingMs: duration.remainingMs,
+        remainingText: duration.remainingText,
+        expired: isUserExpired(user),
+        card: { code: '', description: duration.remainingText, days: 0, isPermanent: duration.isPermanent, expiresAt: duration.expiresAt, enabled: !isUserExpired(user) },
+    };
+}
+function getUser(username) {
+    loadUsers();
+    const user = users.find(u => u.username === username);
+    return user ? publicUser(user) : null;
+}
+function isValidSessionUser(session) {
+    if (!session || !session.username) return false;
+    loadUsers();
+    const user = users.find(u => u.username === session.username);
+    return !!user && user.role === session.role && !isUserExpired(user);
+}
+function checkRegisterRateLimit(ip) {
+    loadLoginAttempts();
+    const key = `regip:${ip}`;
+    const now = Date.now();
+    const entry = loginAttempts[key];
+    if (!entry || now - entry.windowStart > REGISTER_WINDOW_MS) {
+        loginAttempts[key] = { count: 1, windowStart: now };
+        saveLoginAttempts();
+        return { allowed: true };
+    }
+    if (entry.count >= MAX_REGISTERS_PER_IP) {
+        return { allowed: false, remainingMs: REGISTER_WINDOW_MS - (now - entry.windowStart), message: '注册过于频繁，请稍后再试' };
+    }
+    entry.count++;
+    saveLoginAttempts();
+    return { allowed: true };
+}
+function registerUser(username, password, ip = 'unknown') {
+    username = String(username || '').trim();
+    password = String(password || '');
+    if (!/^\w{3,32}$/.test(username)) return { ok: false, error: '用户名需为3-32位英文字母、数字或下划线' };
+    const pwd = validatePasswordStrength(password);
+    if (!pwd.valid) return { ok: false, error: pwd.errors.join('；') };
+    const rate = checkRegisterRateLimit(ip);
+    if (!rate.allowed) return { ok: false, error: rate.message, errorType: 'rate_limit', remainingMs: rate.remainingMs };
+    loadUsers();
+    if (users.some(u => u.username === username)) return { ok: false, error: '用户名已存在' };
+    const user = { username, password: hashPassword(password), role: 'user', accountLimit: DEFAULT_ACCOUNT_LIMIT, expiresAt: null, createdAt: Date.now() };
+    users.push(user);
+    saveUsers();
+    return { ok: true, user: publicUser(user) };
+}
+function adjustUserDuration(username, days) {
+    loadUsers();
+    const user = users.find(u => u.username === username);
+    if (!user) return { ok: false, error: '用户不存在' };
+    if (user.role !== 'user') return { ok: false, error: '管理员时长为永久，无需调整' };
+    if (days === null || days === 'permanent') {
+        user.expiresAt = null;
+    } else {
+        const delta = Number(days);
+        if (!Number.isFinite(delta) || delta === 0 || Math.abs(delta) > 3650) return { ok: false, error: '天数无效' };
+        const now = Date.now();
+        const base = userExpiresAt(user) === null ? now : Math.max(userExpiresAt(user), now);
+        // 永久用户减天数：从现在起算；已到期用户加天数：从现在起算。
+        user.expiresAt = (userExpiresAt(user) === null && delta < 0)
+            ? now + Math.abs(delta) * DAY_MS
+            : base + delta * DAY_MS;
+    }
+    saveUsers();
+    return { ok: true, user: publicUser(user) };
+}
+function setUserAccountLimit(username, limit) {
+    loadUsers();
+    const user = users.find(u => u.username === username);
+    if (!user) return { ok: false, error: '用户不存在' };
+    const value = Number.parseInt(limit, 10);
+    if (!Number.isFinite(value) || value < 0 || value > 999) return { ok: false, error: '账号额度无效' };
+    user.accountLimit = value;
+    saveUsers();
+    return { ok: true, user: publicUser(user) };
+}
+function getExpiredUsernames() {
+    loadUsers();
+    return users.filter(u => isUserExpired(u)).map(u => u.username);
+}
+
 function validateUser(username, password, ip = 'unknown') {
     loadUsers();
     loadLoginAttempts();
@@ -334,9 +448,9 @@ function validateUser(username, password, ip = 'unknown') {
         return { error: 'locked', message: lockout.message, remainingMs: lockout.remainingMs };
     }
 
-    // 查找用户
-    const user = panelOwner();
-    if (!user || user.username !== username) {
+    // 查找用户（管理员与注册用户均可登录）
+    const user = users.find(u => u.username === username);
+    if (!user) {
         recordFailedAttempt(username);
         return { error: 'invalid_credentials', message: '用户名或密码错误' };
     }
@@ -353,6 +467,9 @@ function validateUser(username, password, ip = 'unknown') {
         };
     }
 
+    if (isUserExpired(user)) {
+        return { error: 'expired', message: '账号已到期，请联系管理员续期' };
+    }
     clearFailedAttempts(username);
     clearIpAttempts(ip);
 
@@ -363,25 +480,12 @@ function validateUser(username, password, ip = 'unknown') {
         console.log(`[安全] 用户 ${  username  } 密码已升级为新哈希算法`);
     }
 
-    return {
-        username: user.username,
-        role: user.role,
-        cardCode: user.cardCode || null,
-        card: user.card || null,
-        accountLimit: user.accountLimit || DEFAULT_ACCOUNT_LIMIT
-    };
+    return { ...publicUser(user), cardCode: user.cardCode || null };
 }
 
 function getAllUsers() {
     loadUsers();
-    return users
-        .filter(u => u.role !== 'super_admin')
-        .map(u => ({
-            username: u.username,
-            role: u.role,
-            card: u.card,
-            accountLimit: u.accountLimit || DEFAULT_ACCOUNT_LIMIT
-        }));
+    return users.filter(u => u.role !== 'super_admin').map(publicUser);
 }
 
 function changePassword(username, currentPassword, newPassword) {
@@ -496,6 +600,12 @@ loadLoginLogs();
 
 module.exports = {
     isPanelOwner,
+    isValidSessionUser,
+    registerUser,
+    getUser,
+    adjustUserDuration,
+    setUserAccountLimit,
+    getExpiredUsernames,
     validateUser,
     getAllUsers,
     changePassword,
